@@ -1,0 +1,98 @@
+name: QA E2E - GastroCore Lab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * *' # Diariamente às 03:00 UTC (00:00 em Brasília/Recife)
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: 'Navegador para executar os testes E2E'
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - chromium
+          - firefox
+          - webkit
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: E2E (${{ matrix.browser }})
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ (github.event_name == 'workflow_dispatch' && inputs.browser != 'all') && fromJSON(format('["{0}"]', inputs.browser)) || fromJSON('["chromium", "firefox", "webkit"]') }}
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Instalar navegador Playwright (${{ matrix.browser }})
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Executar testes E2E (${{ matrix.browser }})
+        env:
+          CI: true
+          BASE_URL: https://lab.gastrocore.cesic.com.br
+        run: npx playwright test --project=${{ matrix.browser }}
+
+      - name: Publicar Job Summary
+        if: always()
+        env:
+          BROWSER: ${{ matrix.browser }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "test-results/results.json";
+            const browser = process.env.BROWSER;
+            const statusIcon = process.env.JOB_STATUS === "success" ? "✅" : "❌";
+            let out = `## ${statusIcon} GastroCore Lab E2E — ${browser}\n\n`;
+            if (fs.existsSync(file)) {
+              const data = JSON.parse(fs.readFileSync(file, "utf8"));
+              const s = data.stats || {};
+              const total = (s.expected || 0) + (s.unexpected || 0) + (s.flaky || 0) + (s.skipped || 0);
+              const dur = ((s.duration || 0) / 1000).toFixed(1);
+              out += `| Métrica | Valor |\n| --- | --- |\n`;
+              out += `| Total | ${total} |\n`;
+              out += `| Passaram | ${s.expected || 0} |\n`;
+              out += `| Falharam | ${s.unexpected || 0} |\n`;
+              out += `| Flaky | ${s.flaky || 0} |\n`;
+              out += `| Pulados | ${s.skipped || 0} |\n`;
+              out += `| Duração | ${dur}s |\n`;
+            } else {
+              out += `Relatório JSON não encontrado (houve falha antes da execução dos testes).\n`;
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
+          '
+
+      - name: Publicar relatório HTML (Artifact)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: playwright-report/
+          retention-days: 7

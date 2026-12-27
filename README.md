@@ -1,1 +1,5 @@
 # qa-gastrocore-ci
+
+[![QA E2E - GastroCore Lab](https://github.com/wkelison22/qa-gastrocore-ci/actions/workflows/qa-e2e.yml/badge.svg?branch=main)](https://github.com/wkelison22/qa-gastrocore-ci/actions/workflows/qa-e2e.yml)
+
+Os testes E2E em Playwright rodam automaticamente em `push` e `pull_request` na branch `main`, diariamente às 03:00 UTC (`schedule`) e sob demanda via `workflow_dispatch` com escolha de navegador (`all`, `chromium`, `firefox` ou `webkit`). A esteira aplica `timeout-minutes` (15 min), `concurrency` para cancelar execuções antigas no mesmo branch e matrix cross-browser com `fail-fast: false`. Em CI são habilitados `forbidOnly`, até 2 `retries`, `screenshot: 'only-on-failure'` e `trace: 'on-first-retry'`, mantendo as credenciais fora do código. Ao final, o resumo é publicado no Job Summary e o relatório HTML (`playwright-report/`) é salvo nos Artifacts com `if: always()` e retenção de 7 dias.
